@@ -8,7 +8,7 @@ A Telegram bot that answers timetable questions for UIT students. Send it your s
 command and it reads the current date and time, looks at that section's timetable, and
 tells you which class is next instead of making you decode a grid.
 
-Built as a multi agent system: a supervisor routes the message to one of 21 agents,
+Built as a multi agent system: a supervisor routes the message to one of 32 agents,
 one per section plus a room agent, and only that agent sees its own timetable.
 
 # Stacks
@@ -22,7 +22,7 @@ one per section plus a room agent, and only that agent sees its own timetable.
 # Scope
 
 What it does:
-- Answers "what is my next class" for 20 sections across semesters 2, 4, 6 and 8
+- Answers "what is my next class" for 31 sections in 2026-2027: semesters 1, 3, 5, 7 and 9, plus Master first year
 - Finds currently available rooms with `/room`
 - Remembers the last few turns per chat, so follow up questions work
 - Works in private chats, groups and channels
@@ -96,7 +96,7 @@ derived from that entry.
 | `/help` | Lists every section command |
 | `/contributors` | Credits |
 | `/sourcecode` | Link to this repo |
-| `/sem2_a` … `/sem8_bis` | Timetable for that section |
+| `/sem1_a` … `/sem9_es`, `/master` | Timetable for that section |
 | `/room` | Currently available rooms |
 
 # Development

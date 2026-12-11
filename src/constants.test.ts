@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
-import { SECTIONS, DATA_DIR } from "./constants.ts";
+import { SECTIONS, DATA_DIR, sectionMatchPattern } from "./constants.ts";
 import { Telegramcommand } from "./modules/telegram.command.ts";
 
 describe("SECTIONS", () => {
@@ -15,6 +15,22 @@ describe("SECTIONS", () => {
     it("every command starts with /", () => {
         for (const section of SECTIONS) {
             expect(section.command.startsWith("/")).toBe(true);
+        }
+    });
+
+    it("no command is contained in another, since the controller matches with includes()", () => {
+        const commands = SECTIONS.map((s) => s.command);
+        for (const a of commands) {
+            for (const b of commands) {
+                if (a !== b) expect(b.includes(a), `${a} is inside ${b}`).toBe(false);
+            }
+        }
+    });
+
+    it("every command routes to its own section in the supervisor", () => {
+        for (const section of SECTIONS) {
+            const hit = SECTIONS.find((s) => sectionMatchPattern(s).test(section.command));
+            expect(hit?.key).toBe(section.key);
         }
     });
 

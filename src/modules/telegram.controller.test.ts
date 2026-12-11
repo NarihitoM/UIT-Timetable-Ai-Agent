@@ -87,7 +87,7 @@ describe("Telegramcontroller.telegram", () => {
             return { answer: "mocked answer" };
         });
 
-        await Telegramcontroller.telegram(makeReq(111, "/sem2_a"), makeRes());
+        await Telegramcontroller.telegram(makeReq(111, "/sem1_a"), makeRes());
 
         expect(sendMessageMock).toHaveBeenCalledWith(
             111,
@@ -104,11 +104,11 @@ describe("Telegramcontroller.telegram", () => {
             () => new Promise((resolve) => { resolveInvoke = resolve; })
         );
 
-        const firstCall = Telegramcontroller.telegram(makeReq(222, "/sem2_a"), makeRes());
+        const firstCall = Telegramcontroller.telegram(makeReq(222, "/sem1_a"), makeRes());
         // Let the first request acquire the lock and reach the (paused) invoke call.
         await new Promise((r) => setTimeout(r, 0));
 
-        await Telegramcontroller.telegram(makeReq(222, "/sem2_a"), makeRes());
+        await Telegramcontroller.telegram(makeReq(222, "/sem1_a"), makeRes());
 
         expect(sendMessageMock).toHaveBeenCalledWith(222, expect.stringContaining("Do Not Spam"));
 
@@ -117,7 +117,7 @@ describe("Telegramcontroller.telegram", () => {
     });
 
     it("shows a typing indicator instead of a wait message", async () => {
-        await Telegramcontroller.telegram(makeReq(444, "/sem2_a"), makeRes());
+        await Telegramcontroller.telegram(makeReq(444, "/sem1_a"), makeRes());
 
         expect(sendChatActionMock).toHaveBeenCalledWith(444, "typing");
         expect(sendMessageMock).not.toHaveBeenCalledWith(444, expect.stringContaining("Please wait while"));
@@ -126,15 +126,15 @@ describe("Telegramcontroller.telegram", () => {
     it("still answers when the typing indicator blows up", async () => {
         sendChatActionMock.mockImplementation(() => { throw new Error("sendChatAction exploded"); });
 
-        await Telegramcontroller.telegram(makeReq(555, "/sem2_a"), makeRes());
+        await Telegramcontroller.telegram(makeReq(555, "/sem1_a"), makeRes());
 
         expect(invokeMock).toHaveBeenCalledTimes(1);
         expect(sendMessageMock).toHaveBeenCalledWith(555, expect.stringContaining("mocked answer"), expect.anything());
     });
 
     it("keeps the cooldown after the first request finishes, so commands cannot be spammed", async () => {
-        await Telegramcontroller.telegram(makeReq(333, "/sem2_a"), makeRes());
-        await Telegramcontroller.telegram(makeReq(333, "/sem2_a"), makeRes());
+        await Telegramcontroller.telegram(makeReq(333, "/sem1_a"), makeRes());
+        await Telegramcontroller.telegram(makeReq(333, "/sem1_a"), makeRes());
 
         expect(sendMessageMock).toHaveBeenCalledWith(333, expect.stringContaining("Do Not Spam"));
         expect(invokeMock).toHaveBeenCalledTimes(1);
@@ -143,7 +143,7 @@ describe("Telegramcontroller.telegram", () => {
     it("ignores its own post coming back as a channel_post, even when it looks like a command", async () => {
         // The bot answers in a channel; Telegram hands that same post back to the webhook.
         sendMessageMock.mockResolvedValue({ message_id: 900 });
-        await Telegramcontroller.telegram(makeReq(-100999, "/sem2_a", 1), makeRes());
+        await Telegramcontroller.telegram(makeReq(-100999, "/sem1_a", 1), makeRes());
 
         const sendsAfterAnswering = sendMessageMock.mock.calls.length;
         invokeMock.mockClear();
@@ -151,7 +151,7 @@ describe("Telegramcontroller.telegram", () => {
         // Worst case: the model's answer began with a slash and named a section command,
         // so the text heuristic would let it straight back into the agent branch.
         await Telegramcontroller.telegram(
-            makeOwnChannelPost(-100999, "/sem2_a here is your timetable", 900),
+            makeOwnChannelPost(-100999, "/sem1_a here is your timetable", 900),
             makeRes()
         );
 
@@ -160,11 +160,11 @@ describe("Telegramcontroller.telegram", () => {
     });
 
     it("applies the cooldown per chat, so a group shares one and other chats are unaffected", async () => {
-        await Telegramcontroller.telegram(makeReq(-100777, "/sem2_a"), makeRes());
+        await Telegramcontroller.telegram(makeReq(-100777, "/sem1_a"), makeRes());
         // A different member of the same group, still the same chat id.
-        await Telegramcontroller.telegram(makeReq(-100777, "/sem4_a"), makeRes());
+        await Telegramcontroller.telegram(makeReq(-100777, "/sem3_a"), makeRes());
         // An unrelated private chat must not be blocked by the group's cooldown.
-        await Telegramcontroller.telegram(makeReq(888, "/sem2_a"), makeRes());
+        await Telegramcontroller.telegram(makeReq(888, "/sem1_a"), makeRes());
 
         expect(sendMessageMock).toHaveBeenCalledWith(-100777, expect.stringContaining("Do Not Spam"));
         expect(sendMessageMock).not.toHaveBeenCalledWith(888, expect.stringContaining("Do Not Spam"));

@@ -18,15 +18,15 @@ describe("extractFinalAnswer", () => {
         invokeMock.mockResolvedValue(new AIMessage("MOCKED ANSWER"));
 
         const result = await TelegramTimetableagent.invoke({
-            messages: [new HumanMessage("/sem2_a")],
+            messages: [new HumanMessage("/sem1_a")],
         });
         const answer = extractFinalAnswer(result);
 
         expect(answer).toBe("MOCKED ANSWER");
-        expect(answer).not.toBe("/sem2_a");
+        expect(answer).not.toBe("/sem1_a");
     });
 
-    it.each(["/sem6_a_cs", "sem6acs", "/room"])(
+    it.each(["/sem5_csec", "sem9es", "/master", "/room"])(
         "routes %s to an agent and returns its (mocked) answer",
         async (input) => {
             invokeMock.mockResolvedValue(new AIMessage(`answer for ${input}`));
@@ -53,12 +53,12 @@ describe("extractFinalAnswer", () => {
         invokeMock.mockRejectedValue(new Error("groq down"));
 
         const result = await TelegramTimetableagent.invoke({
-            messages: [new HumanMessage("/sem2_a")],
+            messages: [new HumanMessage("/sem1_a")],
         });
         const last = result.messages.at(-1);
 
         expect(last).toBeInstanceOf(AIMessage);
-        expect(extractFinalAnswer(result)).not.toBe("/sem2_a");
+        expect(extractFinalAnswer(result)).not.toBe("/sem1_a");
     });
 });
 
