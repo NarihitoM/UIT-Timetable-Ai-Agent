@@ -170,4 +170,14 @@ describe("Telegramcontroller.telegram", () => {
         expect(sendMessageMock).not.toHaveBeenCalledWith(888, expect.stringContaining("Do Not Spam"));
         expect(invokeMock).toHaveBeenCalledTimes(2);
     });
+
+    it("tells users about the 2026-2027 timetable switch when they send an old even-semester command", async () => {
+        await Telegramcontroller.telegram(makeReq(999, "/sem2_d"), makeRes());
+
+        expect(sendMessageMock).toHaveBeenCalledWith(
+            999,
+            expect.stringContaining("Use /help to see the active commands.")
+        );
+        expect(invokeMock).not.toHaveBeenCalled();
+    });
 });

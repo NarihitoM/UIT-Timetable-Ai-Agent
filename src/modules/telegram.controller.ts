@@ -221,6 +221,14 @@ class Telegramcontroller extends Telegramcommand {
                 return res.status(200).send("OK");
             }
 
+            if (/\/sem[2468](?:_|\b)/i.test(text)) {
+                await Telegramcontroller.reply(
+                    chatid,
+                    "Sem 2, 4, 6, and 8 timetables have been replaced by the 2026-2027 academic year timetables (Sem 1, 3, 5, 7, 9, and Master). Use /help to see the active commands."
+                );
+                return res.status(200).send("OK");
+            }
+
             await Telegramcontroller.reply(chatid, "There is no command with that function.");
             return res.status(200).send("OK");
 
