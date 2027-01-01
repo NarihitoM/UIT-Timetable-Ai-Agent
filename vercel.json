@@ -7,6 +7,12 @@
             "includeFiles": "src/data/**"
         }
     },
+    "crons": [
+        {
+            "path": "/menu/sync",
+            "schedule": "0 18 * * *"
+        }
+    ],
     "routes": [
         {
             "src": "/(.*)",

@@ -25,6 +25,7 @@ publishes to, so changing a class needs no commit or deploy here.
 What it does:
 - Answers "what is my next class" for every section in the active half of the academic year
 - Updates `/help` and the Telegram command menu when the active half changes
+- Changes half by itself on the start dates set in the dashboard, checked on every request and once a day at 18:00 UTC (00:30 in Myanmar)
 - Sends a pause message while new timetables are being added
 - Remembers the last few turns per chat, so follow up questions work
 - Works in private chats, groups and channels

@@ -33,7 +33,16 @@ export interface TimetableClass {
 const connectionString = `${process.env.TIMETABLE_DATABASE_URL || process.env.DATABASE_URL}`;
 const timetableDb = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 
+const applyScheduledSwitch = async (): Promise<void> => {
+    try {
+        await timetableDb.$queryRaw`SELECT "dashboard"."apply_scheduled_switch"()`;
+    } catch (err) {
+        console.error("Checking for a scheduled half switch failed:", err);
+    }
+};
+
 export const getActiveTerm = async (): Promise<ActiveTerm> => {
+    await applyScheduledSwitch();
     const [term] = await timetableDb.$queryRaw<ActiveTerm[]>`
         SELECT
             settings."activeAcademicYear" AS "academicYear",
