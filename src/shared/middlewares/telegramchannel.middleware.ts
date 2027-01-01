@@ -21,6 +21,20 @@ class BaseMiddleware {
 
         next();
     }
+
+    public static MenuSyncmiddleware = async (
+        req: Request,
+        res: Response,
+        next: NextFunction
+    ) => {
+        const secret = process.env.CRON_SECRET;
+
+        if (secret && req.get("Authorization") !== `Bearer ${secret}`) {
+            return res.status(401).send("Unauthorized");
+        }
+
+        next();
+    }
 }
 
 export {

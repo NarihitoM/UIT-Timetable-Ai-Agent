@@ -51,3 +51,31 @@ describe("Telegrammiddleware", () => {
         expect(res.status).toHaveBeenCalledWith(401);
     });
 });
+
+describe("MenuSyncmiddleware", () => {
+    const makeMenuReq = (header?: string) =>
+        ({ get: (name: string) => (name === "Authorization" ? header : undefined) }) as Request;
+
+    it("only lets the right secret through once one is set", async () => {
+        process.env.CRON_SECRET = "menu-secret";
+
+        for (const [header, isAllowed] of [["Bearer menu-secret", true], ["Bearer guessed", false], ["menu-secret", false], [undefined, false]] as const) {
+            const next = vi.fn() as unknown as NextFunction;
+            const res = makeRes();
+
+            await BaseMiddleware.MenuSyncmiddleware(makeMenuReq(header), res, next);
+
+            expect(next).toHaveBeenCalledTimes(isAllowed ? 1 : 0);
+            if (!isAllowed) expect(res.status).toHaveBeenCalledWith(401);
+        }
+    });
+
+    it("stays open until a secret is set", async () => {
+        delete process.env.CRON_SECRET;
+        const next = vi.fn() as unknown as NextFunction;
+
+        await BaseMiddleware.MenuSyncmiddleware(makeMenuReq(), makeRes(), next);
+
+        expect(next).toHaveBeenCalled();
+    });
+});

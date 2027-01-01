@@ -5,6 +5,6 @@ import { BaseMiddleware } from "../shared/middlewares/telegramchannel.middleware
 const telegramroute = express.Router();
 
 telegramroute.post("/webhook", BaseMiddleware.Telegrammiddleware, Telegramcontroller.telegram);
-telegramroute.route("/menu/sync").get(Telegramcontroller.syncMenu).post(Telegramcontroller.syncMenu);
+telegramroute.route("/menu/sync").all(BaseMiddleware.MenuSyncmiddleware).get(Telegramcontroller.syncMenu).post(Telegramcontroller.syncMenu);
 
 export default telegramroute;
