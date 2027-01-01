@@ -2,26 +2,16 @@ import { START, END, StateGraph } from "@langchain/langgraph";
 import Telegramagentstate from "./telegram.state.ts";
 import { HumanMessage, SystemMessage, BaseMessage, AIMessage } from "@langchain/core/messages";
 import { submodel } from "./telegram.model.ts";
-import { getSectionAgentPrompt, getRoomAgentPrompt, getTimeContextPrompt } from "../prompt/systemprompt.ts";
+import { getSectionAgentPrompt, getTimeContextPrompt } from "../prompt/systemprompt.ts";
 import * as fs from "fs";
 import * as path from "path";
 import { FILE_NAMES, DATA_DIR, SECTIONS, sectionMatchPattern, MODEL_RETRY_ATTEMPTS, MODEL_RETRY_BASE_MS } from "../constants.ts";
-
-const ROOM_FILE = "AvailableRooms.md";
 
 function readSection(section: string): string | null {
     const file = FILE_NAMES[section];
     if (!file) return null;
     try {
         return fs.readFileSync(path.resolve(process.cwd(), DATA_DIR, file), "utf-8");
-    } catch {
-        return null;
-    }
-}
-
-function readRooms(): string | null {
-    try {
-        return fs.readFileSync(path.resolve(process.cwd(), DATA_DIR, ROOM_FILE), "utf-8");
     } catch {
         return null;
     }
@@ -85,7 +75,6 @@ const routeToNode: Record<string, string> = {};
 for (const name of sectionNames) {
     routeToNode[name] = `${name}_agent`;
 }
-routeToNode["room"] = "roomAgent";
 routeToNode["__end__"] = END;
 
 const graph = new StateGraph(Telegramagentstate);
@@ -100,12 +89,8 @@ graph.addNode("supervisor", async (state) => {
     console.log("[Supervisor] Routing for text:", text);
 
     let target = "__end__";
-    if (/\/room|available room|free room|empty room/i.test(text)) {
-        target = "room";
-    } else {
-        const hit = SECTIONS.find(s => sectionMatchPattern(s).test(text));
-        if (hit) target = hit.key;
-    }
+    const hit = SECTIONS.find(s => sectionMatchPattern(s).test(text));
+    if (hit) target = hit.key;
 
     console.log("[Supervisor] Routing to:", target);
     return { nextAgent: target };
@@ -159,36 +144,6 @@ for (const name of sectionNames) {
     graph.addNode(`${name}_agent`, makeSectionAgent(name));
 }
 
-// ── Room agent ──────────────────────────────────────────────────────────────
-graph.addNode("roomAgent", async (state) => {
-    console.log("[roomAgent] Starting");
-
-    const data = readRooms();
-    if (!data) {
-        console.error("[roomAgent] No room data file found");
-        return { messages: [new AIMessage("No room data available.")] };
-    }
-
-    const timeMsg = timeMessage();
-
-    console.log("[roomAgent] Time context:", timeMsg.content);
-
-    try {
-        const response = await invokeWithRetry([
-            new SystemMessage(getRoomAgentPrompt(data)),
-            ...priorTurns(state.messages),
-            timeMsg,
-            new HumanMessage("Show available rooms")
-        ]);
-
-        console.log("[roomAgent] Got response, length:", (response.content as string)?.length);
-        return { messages: [response] };
-    } catch (err) {
-        console.error("[roomAgent] submodel.invoke failed:", err);
-        return { messages: [new AIMessage("Failed to query available rooms. Please try again.")] };
-    }
-});
-
 // ── Edges ───────────────────────────────────────────────────────────────────
 graph.addEdge(START, "supervisor" as any);
 graph.addConditionalEdges("supervisor" as any, (s) => s.nextAgent, routeToNode as any);
@@ -196,7 +151,6 @@ graph.addConditionalEdges("supervisor" as any, (s) => s.nextAgent, routeToNode a
 for (const name of sectionNames) {
     graph.addEdge(`${name}_agent` as any, END);
 }
-graph.addEdge("roomAgent" as any, END);
 
 const TelegramTimetableagent = graph.compile();
 export default TelegramTimetableagent;

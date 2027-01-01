@@ -8,8 +8,8 @@ A Telegram bot that answers timetable questions for UIT students. Send it your s
 command and it reads the current date and time, looks at that section's timetable, and
 tells you which class is next instead of making you decode a grid.
 
-Built as a multi agent system: a supervisor routes the message to one of 32 agents,
-one per section plus a room agent, and only that agent sees its own timetable.
+Built as a multi agent system: a supervisor routes the message to one of 31 agents,
+one per section, and only that agent sees its own timetable.
 
 # Stacks
 - Telegram Bot API (webhook, no polling)
@@ -23,7 +23,6 @@ one per section plus a room agent, and only that agent sees its own timetable.
 
 What it does:
 - Answers "what is my next class" for 31 sections in 2026-2027: semesters 1, 3, 5, 7 and 9, plus Master first year
-- Finds currently available rooms with `/room`
 - Remembers the last few turns per chat, so follow up questions work
 - Works in private chats, groups and channels
 - Rate limits each chat to one agent request every 15 seconds
@@ -61,7 +60,7 @@ agent gets only its own timetable file in the system prompt.
 │   ├── Agent/
 │   │   ├── telegram.model.ts           # Groq model instances
 │   │   ├── telegram.state.ts           # LangGraph state annotation
-│   │   └── telegram.workflow.ts        # Supervisor, section agents, room agent, edges
+│   │   └── telegram.workflow.ts        # Supervisor, section agents, edges
 │   ├── config/
 │   │   └── env.ts                      # Loads .env
 │   ├── data/                           # Timetable markdown files, one per section
@@ -75,7 +74,7 @@ agent gets only its own timetable file in the system prompt.
 │   │   ├── telegram.controller.ts      # Webhook handler, dedupe, rate limit
 │   │   └── telegram.route.ts           # Route definition
 │   ├── prompt/
-│   │   └── systemprompt.ts             # Section and room agent prompts
+│   │   └── systemprompt.ts             # Section agent prompts
 │   ├── shared/middlewares/
 │   │   └── telegramchannel.middleware.ts
 │   ├── constants.ts                    # Section registry, single source of truth
@@ -97,7 +96,6 @@ derived from that entry.
 | `/contributors` | Credits |
 | `/sourcecode` | Link to this repo |
 | `/sem1_a` … `/sem9_es`, `/master` | Timetable for that section |
-| `/room` | Currently available rooms |
 
 # Development
 

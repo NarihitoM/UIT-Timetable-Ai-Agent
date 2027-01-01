@@ -41,14 +41,13 @@ describe("SECTIONS", () => {
 });
 
 describe("Telegramcommand.commands", () => {
-    it("contains exactly the fixed commands, every section command, and /room last", () => {
+    it("contains exactly the fixed commands and every section command", () => {
         const expected = [
             "/start",
             "/help",
             "/contributors",
             "/sourcecode",
             ...SECTIONS.map((s) => s.command),
-            "/room",
         ];
         expect(Telegramcommand.commands).toEqual(expected);
     });

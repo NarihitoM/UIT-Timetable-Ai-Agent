@@ -26,7 +26,7 @@ describe("extractFinalAnswer", () => {
         expect(answer).not.toBe("/sem1_a");
     });
 
-    it.each(["/sem5_csec", "sem9es", "/master", "/room"])(
+    it.each(["/sem5_csec", "sem9es", "/master"])(
         "routes %s to an agent and returns its (mocked) answer",
         async (input) => {
             invokeMock.mockResolvedValue(new AIMessage(`answer for ${input}`));
