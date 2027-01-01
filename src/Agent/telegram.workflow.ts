@@ -3,19 +3,7 @@ import Telegramagentstate from "./telegram.state.ts";
 import { HumanMessage, SystemMessage, BaseMessage, AIMessage } from "@langchain/core/messages";
 import { submodel } from "./telegram.model.ts";
 import { getSectionAgentPrompt, getTimeContextPrompt } from "../prompt/systemprompt.ts";
-import * as fs from "fs";
-import * as path from "path";
-import { FILE_NAMES, DATA_DIR, SECTIONS, sectionMatchPattern, MODEL_RETRY_ATTEMPTS, MODEL_RETRY_BASE_MS } from "../constants.ts";
-
-function readSection(section: string): string | null {
-    const file = FILE_NAMES[section];
-    if (!file) return null;
-    try {
-        return fs.readFileSync(path.resolve(process.cwd(), DATA_DIR, file), "utf-8");
-    } catch {
-        return null;
-    }
-}
+import { MODEL_RETRY_ATTEMPTS, MODEL_RETRY_BASE_MS } from "../constants.ts";
 
 // Nothing puts a SystemMessage into state, and the history loaded from the database
 // only ever holds human and ai turns, so the clock is always read fresh here.
@@ -68,97 +56,45 @@ export async function invokeWithRetry(
     throw lastError;
 }
 
-const sectionNames = Object.keys(FILE_NAMES);
-
-// Build route map: "Sem2A" → "Sem2A_agent" etc.
-const routeToNode: Record<string, string> = {};
-for (const name of sectionNames) {
-    routeToNode[name] = `${name}_agent`;
-}
-routeToNode["__end__"] = END;
-
-const graph = new StateGraph(Telegramagentstate);
-
-// ── Supervisor ──────────────────────────────────────────────────────────────
-graph.addNode("supervisor", async (state) => {
-    // Look through all messages for the human text (last HumanMessage)
-    const humanMsgs = state.messages.filter((m): m is HumanMessage => m instanceof HumanMessage);
-    const last = humanMsgs[humanMsgs.length - 1];
+async function sectionAgent({ messages, section, timetable }: typeof Telegramagentstate.State) {
+    const last = messages.filter((m): m is HumanMessage => m instanceof HumanMessage).at(-1);
     const text = (last?.content as string) || "";
+    const query = text.replace(/\/\w+(?:@\w+)?/, "").trim() || "Show my next class";
+    const timeMsg = timeMessage();
 
-    console.log("[Supervisor] Routing for text:", text);
+    console.log(`[${section}] Query: "${query}"`);
+    console.log(`[${section}] Time context:`, timeMsg.content);
 
-    let target = "__end__";
-    const hit = SECTIONS.find(s => sectionMatchPattern(s).test(text));
-    if (hit) target = hit.key;
+    try {
+        // The clock goes after the history on purpose. Older turns carry their own
+        // dated header, and whichever date the model sees last is the one it copies.
+        const response = await invokeWithRetry([
+            new SystemMessage(getSectionAgentPrompt(section, timetable)),
+            ...priorTurns(messages),
+            timeMsg,
+            new HumanMessage(query)
+        ]);
 
-    console.log("[Supervisor] Routing to:", target);
-    return { nextAgent: target };
-});
-
-// ── Section agents ──────────────────────────────────────────────────────────
-function makeSectionAgent(section: string) {
-    return async (state: typeof Telegramagentstate.State) => {
-        console.log(`[${section}_agent] Starting`);
-
-        const data = readSection(section);
-        if (!data) {
-            console.error(`[${section}_agent] No data file found`);
-            return { messages: [new AIMessage(`No timetable data found for ${section}.`)] };
-        }
-
-        // Get the last HumanMessage for the user's query
-        const humanMsgs = state.messages.filter((m): m is HumanMessage => m instanceof HumanMessage);
-        const last = humanMsgs[humanMsgs.length - 1];
-        const text = (last?.content as string) || "";
-
-        // Strip the command prefix to get any extra query the user typed
-        const cmdMatch = text.match(/\/\w+/);
-        const query = cmdMatch ? text.replace(cmdMatch[0], "").trim() : text.trim();
-
-        const timeMsg = timeMessage();
-
-        console.log(`[${section}_agent] Query: "${query || "Show my next class"}"`);
-        console.log(`[${section}_agent] Time context:`, timeMsg?.content);
-
-        try {
-            // The clock goes after the history on purpose. Older turns carry their own
-            // dated header, and whichever date the model sees last is the one it copies.
-            const response = await invokeWithRetry([
-                new SystemMessage(getSectionAgentPrompt(section, data)),
-                ...priorTurns(state.messages),
-                timeMsg,
-                new HumanMessage(query || "Show my next class")
-            ]);
-
-            console.log(`[${section}_agent] Got response, length:`, (response.content as string)?.length);
-            return { messages: [response] };
-        } catch (err) {
-            console.error(`[${section}_agent] submodel.invoke failed:`, err);
-            return { messages: [new AIMessage(`Failed to query timetable for ${section}. Please try again.`)] };
-        }
-    };
+        console.log(`[${section}] Got response, length:`, (response.content as string)?.length);
+        return { messages: [response] };
+    } catch (err) {
+        console.error(`[${section}] submodel.invoke failed:`, err);
+        return { messages: [new AIMessage(`Failed to query timetable for ${section}. Please try again.`)] };
+    }
 }
 
-for (const name of sectionNames) {
-    graph.addNode(`${name}_agent`, makeSectionAgent(name));
-}
+const TelegramTimetableagent = new StateGraph(Telegramagentstate)
+    .addNode("section_agent", sectionAgent)
+    .addEdge(START, "section_agent")
+    .addEdge("section_agent", END)
+    .compile();
 
-// ── Edges ───────────────────────────────────────────────────────────────────
-graph.addEdge(START, "supervisor" as any);
-graph.addConditionalEdges("supervisor" as any, (s) => s.nextAgent, routeToNode as any);
-
-for (const name of sectionNames) {
-    graph.addEdge(`${name}_agent` as any, END);
-}
-
-const TelegramTimetableagent = graph.compile();
 export default TelegramTimetableagent;
 
 export function extractFinalAnswer(result: { messages: BaseMessage[] }): string {
     const last = result.messages.at(-1);
-    // If nothing ever ran (e.g. routing fell through to "__end__"), the only
-    // message left is the original HumanMessage — don't echo it back as an answer.
+    // If nothing ever ran, the only message left is the original HumanMessage,
+    // so don't echo it back as an answer.
     if (!last || last instanceof HumanMessage) {
         return "Sorry, I couldn't process that request.";
     }

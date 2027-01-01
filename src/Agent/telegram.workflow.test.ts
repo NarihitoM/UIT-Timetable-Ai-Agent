@@ -13,52 +13,55 @@ beforeEach(() => {
     invokeMock.mockReset();
 });
 
-describe("extractFinalAnswer", () => {
+const ask = (text: string) =>
+    TelegramTimetableagent.invoke({
+        messages: [new HumanMessage(text)],
+        section: "Sem 1 A",
+        timetable: "## MONDAY",
+    });
+
+describe("TelegramTimetableagent", () => {
     it("returns the agent's reply, not the echoed input (Bug 1 regression guard)", async () => {
         invokeMock.mockResolvedValue(new AIMessage("MOCKED ANSWER"));
 
-        const result = await TelegramTimetableagent.invoke({
-            messages: [new HumanMessage("/sem1_a")],
-        });
-        const answer = extractFinalAnswer(result);
-
-        expect(answer).toBe("MOCKED ANSWER");
-        expect(answer).not.toBe("/sem1_a");
+        expect(extractFinalAnswer(await ask("/sem1_a"))).toBe("MOCKED ANSWER");
     });
 
-    it.each(["/sem5_csec", "sem9es", "/master"])(
-        "routes %s to an agent and returns its (mocked) answer",
-        async (input) => {
-            invokeMock.mockResolvedValue(new AIMessage(`answer for ${input}`));
+    it("gives the model the section and its timetable", async () => {
+        invokeMock.mockResolvedValue(new AIMessage("ok"));
 
-            const result = await TelegramTimetableagent.invoke({
-                messages: [new HumanMessage(input)],
-            });
+        await ask("/sem1_a");
+        const prompt = invokeMock.mock.calls[0][0][0].content;
 
-            expect(extractFinalAnswer(result)).toBe(`answer for ${input}`);
-        }
-    );
+        expect(prompt).toContain("timetable assistant for Sem 1 A");
+        expect(prompt).toContain("## MONDAY");
+    });
 
-    it("falls back gracefully for unmatched input, without echoing it", async () => {
-        const result = await TelegramTimetableagent.invoke({
-            messages: [new HumanMessage("gibberish text")],
-        });
-        const answer = extractFinalAnswer(result);
+    it.each([
+        ["/sem1_a", "Show my next class"],
+        ["/sem1_a@uit_bot", "Show my next class"],
+        ["/sem1_a monday", "monday"],
+    ])("turns %s into the question %s", async (text, question) => {
+        invokeMock.mockResolvedValue(new AIMessage("ok"));
 
-        expect(answer).not.toBe("gibberish text");
-        expect(invokeMock).not.toHaveBeenCalled();
+        await ask(text);
+
+        expect(invokeMock.mock.calls[0][0].at(-1).content).toBe(question);
     });
 
     it("uses AIMessage (not HumanMessage) for the invoke-failure fallback (Bug 3 regression guard)", async () => {
-        invokeMock.mockRejectedValue(new Error("groq down"));
+        invokeMock.mockRejectedValue(Object.assign(new Error("groq down"), { code: "ECONNREFUSED" }));
 
-        const result = await TelegramTimetableagent.invoke({
-            messages: [new HumanMessage("/sem1_a")],
-        });
-        const last = result.messages.at(-1);
+        const result = await ask("/sem1_a");
 
-        expect(last).toBeInstanceOf(AIMessage);
-        expect(extractFinalAnswer(result)).not.toBe("/sem1_a");
+        expect(result.messages.at(-1)).toBeInstanceOf(AIMessage);
+        expect(extractFinalAnswer(result)).toContain("Failed to query timetable for Sem 1 A");
+    });
+});
+
+describe("extractFinalAnswer", () => {
+    it("never echoes the question when nothing answered", () => {
+        expect(extractFinalAnswer({ messages: [new HumanMessage("gibberish")] })).not.toBe("gibberish");
     });
 });
 

@@ -4,6 +4,7 @@ import cors from "cors";
 import telegramroute from "./modules/telegram.route.ts";
 import { connectRedis, redisclient } from "./lib/redis.ts";
 import { prisma } from "./lib/prisma.ts";
+import { getActiveTerm } from "./lib/timetable.ts";
 
 const app = express();
 
@@ -31,6 +32,13 @@ app.get("/health", async (_req, res) => {
     health.database = "ok";
   } catch (err) {
     health.database = `failed: ${(err as Error).message.split("\n")[0]}`;
+  }
+
+  try {
+    await getActiveTerm();
+    health.timetables = "ok";
+  } catch (err) {
+    health.timetables = `failed: ${(err as Error).message.split("\n")[0]}`;
   }
 
   try {

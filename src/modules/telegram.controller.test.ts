@@ -1,20 +1,28 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { Request, Response } from "express";
 
-const { sendMessageMock, sendChatActionMock, editMessageTextMock, invokeMock, redisMock, redisState } = vi.hoisted(() => {
+const { sendMessageMock, sendChatActionMock, editMessageTextMock, setMyCommandsMock, invokeMock, getActiveTermMock, getPublishedClassesMock, redisMock, redisState } = vi.hoisted(() => {
     const store = new Map<string, { expiresAt: number }>();
     return {
         sendMessageMock: vi.fn(),
         sendChatActionMock: vi.fn(),
         editMessageTextMock: vi.fn(),
+        setMyCommandsMock: vi.fn(),
         invokeMock: vi.fn(),
+        getActiveTermMock: vi.fn(),
+        getPublishedClassesMock: vi.fn(),
         redisState: store,
         redisMock: { set: vi.fn(), get: vi.fn(), del: vi.fn(), ttl: vi.fn() },
     };
 });
 
 vi.mock("../lib/telegram.ts", () => ({
-    default: { sendMessage: sendMessageMock, editMessageText: editMessageTextMock, sendChatAction: sendChatActionMock },
+    default: { sendMessage: sendMessageMock, editMessageText: editMessageTextMock, sendChatAction: sendChatActionMock, setMyCommands: setMyCommandsMock },
+}));
+
+vi.mock("../lib/timetable.ts", () => ({
+    getActiveTerm: getActiveTermMock,
+    getPublishedClasses: getPublishedClassesMock,
 }));
 
 vi.mock("../lib/redis.ts", () => ({ redisclient: redisMock }));
@@ -30,6 +38,28 @@ vi.mock("../Agent/telegram.workflow.ts", () => ({
 }));
 
 import { Telegramcontroller } from "./telegram.controller.ts";
+import type { TimetableSection } from "../lib/timetable.ts";
+
+function makeSection(semesterNumber: number, code: string, isPublished = true): TimetableSection {
+    return {
+        id: `section-${semesterNumber}-${code}`,
+        command: `/sem${semesterNumber}_${code.toLowerCase()}`,
+        yearOfStudy: "Year 1",
+        yearTitle: "First Year",
+        semesterNumber,
+        code,
+        fullName: `First Year, Section ${code}`,
+        homeRoom: "215",
+        isPublished,
+    };
+}
+
+const activeTerm = {
+    academicYear: "2026-2027",
+    isPaused: false,
+    pauseMessage: "Timetables are being updated.",
+    sections: [makeSection(1, "A"), makeSection(1, "B", false), makeSection(3, "A")],
+};
 
 function makeRes(): Response {
     const res: any = {};
@@ -57,6 +87,9 @@ beforeEach(() => {
     editMessageTextMock.mockResolvedValue(true);
     sendChatActionMock.mockResolvedValue(true);
     invokeMock.mockResolvedValue({ answer: "mocked answer" });
+    setMyCommandsMock.mockResolvedValue(true);
+    getActiveTermMock.mockResolvedValue(activeTerm);
+    getPublishedClassesMock.mockResolvedValue([]);
 
     redisMock.set.mockImplementation(async (key: string, _value: string, opts?: { NX?: boolean; EX?: number }) => {
         const now = Date.now();
@@ -171,13 +204,78 @@ describe("Telegramcontroller.telegram", () => {
         expect(invokeMock).toHaveBeenCalledTimes(2);
     });
 
-    it("tells users about the 2026-2027 timetable switch when they send an old even-semester command", async () => {
-        await Telegramcontroller.telegram(makeReq(999, "/sem2_d"), makeRes());
+    it("answers from the published classes of the requested section", async () => {
+        getPublishedClassesMock.mockResolvedValue([{
+            day: "MONDAY", period: 1, courseCode: "CST-1142", courseName: "Calculus",
+            type: "L", roomText: "215", teachers: ["Daw Aye Aye"],
+        }]);
 
-        expect(sendMessageMock).toHaveBeenCalledWith(
-            999,
-            expect.stringContaining("Use /help to see the active commands.")
-        );
+        await Telegramcontroller.telegram(makeReq(1001, "/sem3_a@uit_bot monday"), makeRes());
+
+        expect(getPublishedClassesMock).toHaveBeenCalledWith("section-3-A");
+        expect(invokeMock).toHaveBeenCalledWith(expect.objectContaining({
+            section: "Sem 3 A",
+            timetable: expect.stringContaining("CST-1142 – Calculus"),
+        }));
+    });
+
+    it.each(["/sem2_d", "/sem1_ab", "/master"])("points to /help when %s is not in the active half", async (command) => {
+        await Telegramcontroller.telegram(makeReq(1002, command), makeRes());
+
+        expect(sendMessageMock).toHaveBeenCalledWith(1002, expect.stringContaining("Use /help to see the active commands."));
         expect(invokeMock).not.toHaveBeenCalled();
+    });
+
+    it("sends the pause message for every timetable command while paused", async () => {
+        getActiveTermMock.mockResolvedValue({ ...activeTerm, isPaused: true });
+
+        for (const command of ["/sem1_a", "/sem2_d"]) {
+            await Telegramcontroller.telegram(makeReq(1003, command), makeRes());
+        }
+
+        expect(sendMessageMock.mock.calls).toEqual([
+            [1003, "Timetables are being updated."],
+            [1003, "Timetables are being updated."],
+        ]);
+        expect(invokeMock).not.toHaveBeenCalled();
+    });
+
+    it("says so when a section has no published timetable", async () => {
+        await Telegramcontroller.telegram(makeReq(1004, "/sem1_b"), makeRes());
+
+        expect(sendMessageMock).toHaveBeenCalledWith(1004, expect.stringContaining("Sem 1 B timetable hasn't been published yet"));
+        expect(invokeMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses two sections in one message", async () => {
+        await Telegramcontroller.telegram(makeReq(1005, "/sem1_a /sem3_a"), makeRes());
+
+        expect(sendMessageMock).toHaveBeenCalledWith(1005, "Please request only one section timetable at a time.");
+    });
+
+    it("lists the active commands in /help, even while paused", async () => {
+        getActiveTermMock.mockResolvedValue({ ...activeTerm, isPaused: true });
+
+        await Telegramcontroller.telegram(makeReq(1006, "/help"), makeRes());
+
+        expect(sendMessageMock).toHaveBeenCalledWith(1006, expect.stringContaining("Semester 1:\n- /sem1_a, /sem1_b\n\nSemester 3:\n- /sem3_a"));
+    });
+
+    it("tells the user when the timetables cannot be loaded", async () => {
+        getActiveTermMock.mockRejectedValue(new Error("database down"));
+
+        await Telegramcontroller.telegram(makeReq(1007, "/sem1_a"), makeRes());
+
+        expect(sendMessageMock).toHaveBeenCalledWith(1007, expect.stringContaining("can't be loaded right now"));
+        expect(invokeMock).not.toHaveBeenCalled();
+    });
+
+    it("does not touch the database for commands that are not timetables", async () => {
+        for (const command of ["/start", "/contributors", "/sourcecode", "/semester"]) {
+            await Telegramcontroller.telegram(makeReq(1008, command), makeRes());
+        }
+
+        expect(getActiveTermMock).not.toHaveBeenCalled();
+        expect(sendMessageMock).toHaveBeenLastCalledWith(1008, "There is no command with that function.");
     });
 });

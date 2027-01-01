@@ -6,10 +6,8 @@ const Telegramagentstate = Annotation.Root({
         reducer: (x, y) => x.concat(y),
         default: () => []
     }),
-    nextAgent: Annotation<string>({
-        reducer: (x, y) => y ?? x,
-        default: () => "__end__",
-    }),
+    section: Annotation<string>,
+    timetable: Annotation<string>,
 })
 
 export default Telegramagentstate;

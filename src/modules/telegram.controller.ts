@@ -2,11 +2,14 @@ import { HumanMessage } from "@langchain/core/messages";
 import TelegramTimetableagent, { extractFinalAnswer } from "../Agent/telegram.workflow.ts";
 import bot from "../lib/telegram.ts";
 import { Telegramcommand } from "./telegram.command.ts";
+import { syncCommandMenu } from "./telegram.menu.ts";
 import { type Request, type Response } from "express";
 import { redisclient } from "../lib/redis.ts";
 import { RATE_LIMIT_SECONDS, TROLL_IMAGE_BATCHES, TYPING_REFRESH_MS } from "../constants.ts";
 import { loadHistory, saveTurn } from "../lib/memory.ts";
 import { toTelegramMarkdown } from "../lib/format.ts";
+import { getActiveTerm, getPublishedClasses, type ActiveTerm } from "../lib/timetable.ts";
+import { getSectionLabel, toTimetableMarkdown } from "../lib/timetable-markdown.ts";
 
 const inMemoryLocks = new Map<string, number>();
 
@@ -81,6 +84,18 @@ class Telegramcontroller extends Telegramcommand {
         return () => clearInterval(timer);
     };
 
+    private static loadTerm = async (chatid: number): Promise<ActiveTerm | null> => {
+        try {
+            const term = await getActiveTerm();
+            await syncCommandMenu(term.sections);
+            return term;
+        } catch (err) {
+            console.error("Loading the active timetables failed:", err);
+            await Telegramcontroller.reply(chatid, "Timetables can't be loaded right now. Please try again in a moment.");
+            return null;
+        }
+    };
+
     public static telegram = async (
         req: Request,
         res: Response
@@ -117,8 +132,8 @@ class Telegramcontroller extends Telegramcommand {
             }
 
             if (Telegramcontroller.commands[1] && text.includes(Telegramcontroller.commands[1])) {
-                // Keep this list in sync with SECTIONS in src/constants.ts
-                await Telegramcontroller.reply(chatid, "You can use these commands for each timetable:\n\nSemester 1:\n- /sem1_a, /sem1_b, /sem1_c, /sem1_d, /sem1_e\n\nSemester 3:\n- /sem3_a, /sem3_b, /sem3_c, /sem3_d, /sem3_e\n\nSemester 5:\n- /sem5_se, /sem5_ke, /sem5_bis, /sem5_hpc, /sem5_cn, /sem5_csec, /sem5_es\n\nSemester 7:\n- /sem7_se, /sem7_ke, /sem7_bis, /sem7_hpc, /sem7_cn, /sem7_csec\n\nSemester 9:\n- /sem9_se, /sem9_ke, /sem9_bis, /sem9_hpc, /sem9_cn, /sem9_csec, /sem9_es\n\nMaster:\n- /master\n\nAlso if you want to add to groups or channels, don't forget to give the bot admin permissions.");
+                const term = await Telegramcontroller.loadTerm(chatid);
+                if (term) await Telegramcontroller.reply(chatid, Telegramcontroller.helpText(term.sections));
                 return res.status(200).send("OK");
             }
 
@@ -146,15 +161,30 @@ class Telegramcontroller extends Telegramcommand {
             }
 
             //Agent Message route
-            const sectionCmds = Telegramcontroller.commands.slice(4);
-            if (sectionCmds.some(cmd => cmd && text.includes(cmd))) {
+            const requested = Telegramcontroller.timetableCommands(text);
+            if (requested.length > 0) {
+                const term = await Telegramcontroller.loadTerm(chatid);
+                if (!term) return res.status(200).send("OK");
 
-                const matchedCommands = sectionCmds.filter(cmd =>
-                    cmd && text.includes(cmd)
-                );
+                if (term.isPaused) {
+                    await Telegramcontroller.reply(chatid, term.pauseMessage);
+                    return res.status(200).send("OK");
+                }
 
-                if (matchedCommands.length > 1) {
+                const [section, ...others] = term.sections.filter(item => requested.includes(item.command));
+
+                if (!section) {
+                    await Telegramcontroller.reply(chatid, "That timetable isn't active right now. Use /help to see the active commands.");
+                    return res.status(200).send("OK");
+                }
+
+                if (others.length > 0) {
                     await Telegramcontroller.reply(chatid, "Please request only one section timetable at a time.");
+                    return res.status(200).send("OK");
+                }
+
+                if (!section.isPublished) {
+                    await Telegramcontroller.reply(chatid, `The ${getSectionLabel(section)} timetable hasn't been published yet. Please check again later.`);
                     return res.status(200).send("OK");
                 }
 
@@ -190,9 +220,14 @@ class Telegramcontroller extends Telegramcommand {
                     let finalAnswer: string | undefined;
 
                     try {
-                        const history = await loadHistory(chatid);
+                        const [history, classes] = await Promise.all([
+                            loadHistory(chatid),
+                            getPublishedClasses(section.id)
+                        ]);
                         const result = await TelegramTimetableagent.invoke({
-                            messages: [...history, new HumanMessage(text)]
+                            messages: [...history, new HumanMessage(text)],
+                            section: getSectionLabel(section),
+                            timetable: toTimetableMarkdown(section, term.academicYear, classes)
                         });
                         finalAnswer = extractFinalAnswer(result);
                     } catch (e) {
@@ -218,14 +253,6 @@ class Telegramcontroller extends Telegramcommand {
                     keepTyping();
                 }
 
-                return res.status(200).send("OK");
-            }
-
-            if (/\/sem[2468](?:_|\b)/i.test(text)) {
-                await Telegramcontroller.reply(
-                    chatid,
-                    "Sem 2, 4, 6, and 8 timetables have been replaced by the 2026-2027 academic year timetables (Sem 1, 3, 5, 7, 9, and Master). Use /help to see the active commands."
-                );
                 return res.status(200).send("OK");
             }
 
