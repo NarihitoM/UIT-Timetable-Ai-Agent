@@ -65,6 +65,7 @@ function makeRes(): Response {
     const res: any = {};
     res.status = vi.fn(() => res);
     res.send = vi.fn(() => res);
+    res.json = vi.fn(() => res);
     return res as Response;
 }
 
@@ -277,5 +278,29 @@ describe("Telegramcontroller.telegram", () => {
 
         expect(getActiveTermMock).not.toHaveBeenCalled();
         expect(sendMessageMock).toHaveBeenLastCalledWith(1008, "There is no command with that function.");
+    });
+});
+
+describe("Telegramcontroller.syncMenu", () => {
+    it("sends the active half's commands to Telegram", async () => {
+        const res = makeRes();
+
+        await Telegramcontroller.syncMenu({} as Request, res);
+
+        expect(setMyCommandsMock.mock.calls[0][0].map((item: { command: string }) => item.command))
+            .toEqual(["start", "help", "contributors", "sourcecode", "sem1_a", "sem1_b", "sem3_a"]);
+        expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it("reports a failure when Telegram or the database refuses", async () => {
+        const refused = makeRes();
+        setMyCommandsMock.mockRejectedValueOnce(new Error("429"));
+        await Telegramcontroller.syncMenu({} as Request, refused);
+        expect(refused.status).toHaveBeenCalledWith(502);
+
+        const offline = makeRes();
+        getActiveTermMock.mockRejectedValueOnce(new Error("database down"));
+        await Telegramcontroller.syncMenu({} as Request, offline);
+        expect(offline.status).toHaveBeenCalledWith(502);
     });
 });

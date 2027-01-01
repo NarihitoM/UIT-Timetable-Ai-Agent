@@ -43,7 +43,7 @@ describe("syncCommandMenu", () => {
     it("tries again next time when Telegram refuses the menu, without throwing", async () => {
         setMyCommandsMock.mockRejectedValueOnce(new Error("429"));
 
-        await expect(syncCommandMenu([section])).resolves.toBeUndefined();
+        await expect(syncCommandMenu([section])).resolves.toBe(false);
         await syncCommandMenu([section]);
 
         expect(setMyCommandsMock).toHaveBeenCalledTimes(2);

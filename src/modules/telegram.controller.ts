@@ -96,6 +96,17 @@ class Telegramcontroller extends Telegramcommand {
         }
     };
 
+    public static syncMenu = async (_req: Request, res: Response): Promise<Response> => {
+        try {
+            const term = await getActiveTerm();
+            const synced = await syncCommandMenu(term.sections);
+            return res.status(synced ? 200 : 502).json({ synced });
+        } catch (err) {
+            console.error("Syncing the command menu failed:", err);
+            return res.status(502).json({ synced: false });
+        }
+    };
+
     public static telegram = async (
         req: Request,
         res: Response
